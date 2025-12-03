@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>محاكاة صمام الأمان - GPC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        body { 
+            font-family: 'Tajawal', sans-serif; 
+            background-color: #0f172a; 
+            color: #f1f5f9; 
+            user-select: none; 
+            overflow-y: auto; 
+            touch-action: pan-y; 
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        /* Flow Animation */
+        .flow-anim { stroke-dasharray: 12; animation: flow 0.5s linear infinite; }
+        @keyframes flow { to { stroke-dashoffset: -24; } }
+        /* Paused Flow Class */
+        .flow-paused { animation-play-state: paused !important; opacity: 0.6 !important; }
+
+        .hand-turn { animation: turnWheel 2s ease-in-out forwards; transform-origin: bottom center; }
+        @keyframes turnWheel {
+            0% { transform: rotate(0deg) translateX(0); opacity: 0; }
+            10% { opacity: 1; }
+            25% { transform: rotate(-15deg) translateX(-5px); }
+            50% { transform: rotate(15deg) translateX(5px); }
+            75% { transform: rotate(-15deg) translateX(-5px); }
+            90% { opacity: 1; }
+            100% { transform: rotate(0deg) translateX(0); opacity: 0; }
+        }
+
+        /* Destruction */
+        .destroy-all { animation: destruction 0.8s forwards ease-in; transform-origin: center bottom; }
+        @keyframes destruction {
+            0% { transform: scale(1) rotate(0); opacity: 1; }
+            10% { transform: scale(1.05) skewX(-5deg); fill: #ef4444; }
+            30% { transform: scale(1.1) skewX(5deg) translateY(-20px); }
+            100% { transform: scale(1.5) rotate(10deg) translateY(50px); opacity: 0; filter: blur(20px); }
+        }
+
+        .screen-shake { animation: shake 0.5s infinite; }
+        @keyframes shake {
+            0% { transform: translate(0,0); } 25% { transform: translate(-8px, 8px); }
+            50% { transform: translate(8px, -8px); } 75% { transform: translate(-8px, -8px); }
+        }
+
+        .crack-overlay {
+            position: fixed; inset: 0; pointer-events: none; z-index: 50; opacity: 0;
+            background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path d="M0 0 L40 50 L10 100 M100 0 L60 50 L90 100" stroke="rgba(255,255,255,0.2)" stroke-width="2" fill="none"/></svg>');
+            background-size: cover;
+            transition: opacity 0.1s;
+        }
+        .crack-visible { opacity: 0.8; backdrop-filter: blur(3px); }
+
+        .fire-storm {
+            position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0;
+            background: radial-gradient(circle at 50% 80%, #ff4500, transparent 70%),
+                        radial-gradient(circle at 50% 50%, rgba(255, 140, 0, 0.5), transparent 60%);
+            mix-blend-mode: hard-light;
+            transition: opacity 0.2s;
+        }
+        .fire-visible { opacity: 1; animation: firePulse 0.1s infinite alternate; }
+        @keyframes firePulse { from { opacity: 0.8; } to { opacity: 1; } }
+
+        .glass-panel { background: rgba(30, 41, 59, 0.95); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,0.1); }
+        
+        .flame { animation: flicker 0.15s infinite alternate; transform-origin: center bottom; }
+        @keyframes flicker {
+            0% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.1) skewX(5deg); opacity: 1; }
+            100% { transform: scale(1); opacity: 0.8; }
+        }
+        
+        .btn-toggle:active { transform: scale(0.95); }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <div id="crackOverlay" class="crack-overlay"></div>
+    <div id="fireOverlay" class="fire-storm"></div>
+
+    <!-- START SCREEN -->
+    <div id="startScreen" class="fixed inset-0 bg-slate-900 z-[100] flex flex-col items-center justify-center p-4">
+        <div class="bg-slate-800 p-8 rounded-3xl border-2 border-yellow-500 shadow-2xl text-center max-w-md w-full relative overflow-hidden">
+            <div class="absolute inset-0 bg-yellow-500/10 animate-pulse pointer-events-none"></div>
+            <div class="w-20 h-20 bg-yellow-500 rounded-full flex items-center justify-center text-slate-900 font-bold text-2xl mb-4 mx-auto shadow-lg relative z-10">GPC</div>
+            <h1 class="text-2xl font-bold text-white mb-2 relative z-10">نظام محاكاة PSV</h1>
+            <p class="text-slate-400 mb-6 text-sm relative z-10">اضغط للبدء وتفعيل الصوت</p>
+            <button onclick="initSim()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-slate-900 py-4 rounded-xl font-bold text-lg shadow-xl transition-transform active:scale-95 relative z-10">
+                🔊 تشغيل النظام
+            </button>
+        </div>
+    </div>
+
+    <!-- HEADER -->
+    <div class="glass-panel p-3 z-20 flex justify-between items-center shadow-lg shrink-0 sticky top-0">
+        <div>
+            <h1 class="text-lg font-bold text-yellow-500">الشركة العامة للبترول</h1>
+            <h2 class="text-xs font-semibold text-slate-300">إدارة سلامة العمليات (PSM)</h2>
+        </div>
+        <div class="bg-yellow-500 text-slate-900 w-12 h-12 rounded-full flex items-center justify-center font-bold text-sm border-2 border-yellow-300 shadow-glow">GPC</div>
+    </div>
+
+    <!-- STATUS BAR -->
+    <div id="statusBox" class="mx-3 mt-3 p-3 rounded-lg border-r-4 bg-slate-800 border-green-500 text-slate-200 transition-colors duration-300 shrink-0 shadow-md z-30 relative">
+        <p id="statusText" class="text-sm font-bold">الحالة مستقرة: التدفق طبيعي.</p>
+    </div>
+
+    <!-- MAIN SIMULATION -->
+    <div class="flex-1 relative m-3 bg-slate-900/80 rounded-xl border border-slate-700 shadow-inner flex items-center justify-center overflow-hidden min-h-[500px]">
+        
+        <button id="resetBtn" onclick="resetSim()" class="hidden absolute z-50 bg-white/20 hover:bg-white/30 text-white px-6 py-3 rounded-full font-bold backdrop-blur-md border border-white/50 shadow-xl transition-transform hover:scale-105 top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+            ↺ إعادة تشغيل المحاكاة
+        </button>
+
+        <svg id="plantView" viewBox="0 0 400 600" class="w-full h-full select-none" preserveAspectRatio="xMidYMid meet">
+            <defs>
+                <!-- BRIGHTER Steel Pipe Gradient (Clear & Visible) -->
+                <linearGradient id="steelGradH" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#475569" /> <!-- Lighter Edge -->
+                    <stop offset="20%" stopColor="#94a3b8" />
+                    <stop offset="50%" stopColor="#f8fafc" /> <!-- White Shine -->
+                    <stop offset="80%" stopColor="#94a3b8" />
+                    <stop offset="100%" stopColor="#334155" /> <!-- Lighter Edge -->
+                </linearGradient>
+                
+                <linearGradient id="steelGradV" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#475569" />
+                    <stop offset="20%" stopColor="#94a3b8" />
+                    <stop offset="50%" stopColor="#f8fafc" />
+                    <stop offset="80%" stopColor="#94a3b8" />
+                    <stop offset="100%" stopColor="#334155" />
+                </linearGradient>
+
+                <!-- Vessel Gradient -->
+                <linearGradient id="vesselGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#0f172a" />
+                    <stop offset="30%" stopColor="#475569" />
+                    <stop offset="60%" stopColor="#64748b" />
+                    <stop offset="100%" stopColor="#0f172a" />
+                </linearGradient>
+            </defs>
+
+            <!-- 1. VESSEL (Separator) - Background Layer -->
+            <g id="vesselGroup" transform="translate(200, 450)">
+                <!-- Legs -->
+                <rect x="-60" y="90" width="12" height="40" fill="#64748b" />
+                <rect x="50" y="90" width="12" height="40" fill="#64748b" />
+                
+                <!-- Body -->
+                <rect id="vesselBody" x="-80" y="-100" width="160" height="200" fill="url(#vesselGrad)" stroke="#475569" stroke-width="2" />
+                
+                <!-- Top Head (Curve starts at -100, Apex at -130 approx for rendering logic) -->
+                <path d="M-80 -100 Q 0 -160 80 -100" fill="url(#vesselGrad)" stroke="#475569" stroke-width="2" />
+                
+                <!-- Bottom Head -->
+                <path d="M-80 100 Q 0 150 80 100" fill="url(#vesselGrad)" stroke="#475569" stroke-width="2" />
+
+                <!-- Liquid Level -->
+                <g id="liquidContainer">
+                    <path d="M-78 50 Q0 60 78 50 L78 100 Q0 145 -78 100 Z" fill="#0ea5e9" opacity="0.6" />
+                    <text x="0" y="0" fill="rgba(255,255,255,0.4)" font-size="24" font-weight="bold" text-anchor="middle">V-101</text>
+                </g>
+            </g>
+
+            <!-- 2. PIPING (Top Layer) -->
+            
+            <!-- A. GAS OUTLET (Left) -->
+            <g id="gasLineGroup">
+                <!-- Flange (Welded to Vessel Head ~Y=324) -->
+                <rect x="160" y="322" width="24" height="8" fill="#cbd5e1" stroke="#334155" /> 
+                
+                <!-- Pipe Up -->
+                <path d="M172 324 L172 120" stroke="url(#steelGradV)" stroke-width="14" />
+                
+                <!-- Pipe Left -->
+                <path d="M172 120 L20 120" stroke="url(#steelGradH)" stroke-width="14" />
+                <circle cx="172" cy="120" r="7" fill="#94a3b8" /> <!-- Elbow -->
+
+                <!-- Flow -->
+                <path id="gasFlow" d="M172 324 L172 120 L20 120" stroke="#3b82f6" stroke-width="4" fill="none" class="flow-anim" opacity="0.8" />
+                <text x="50" y="135" fill="#cbd5e1" font-size="10">To Gas Grid</text>
+            </g>
+
+            <!-- B. PSV & FLARE (Right) - ALIGNED & VISIBLE -->
+            <g id="psvLineGroup">
+                <!-- Flange (Welded to Vessel Head ~Y=324) -->
+                <rect x="216" y="322" width="24" height="8" fill="#cbd5e1" stroke="#334155" /> 
+
+                <!-- Pipe Up to PSV (Solid Lighter Color for visibility) -->
+                <path d="M228 324 L228 200" stroke="#cbd5e1" stroke-width="14" />
+                <path d="M228 324 L228 200" stroke="url(#steelGradV)" stroke-width="14" opacity="0.4" /> <!-- Overlay gradient for 3D feel -->
+
+                <!-- Pipe from PSV to Flare -->
+                <path d="M228 200 L228 140 L360 140 L360 50" stroke="url(#steelGradV)" stroke-width="14" fill="none" stroke-linejoin="round" />
+                
+                <!-- Elbows -->
+                <circle cx="228" cy="140" r="8" fill="#94a3b8" />
+                <circle cx="360" cy="140" r="8" fill="#94a3b8" />
+
+                <!-- Flare Tip -->
+                <rect x="345" y="30" width="30" height="20" fill="#334155" />
+                <path d="M340 30 L380 30 L375 25 L345 25 Z" fill="#94a3b8" />
+            </g>
+
+            <!-- VENTING VISUALS -->
+            <g id="ventEffect" opacity="0">
+                <path d="M228 200 L228 140 L360 140 L360 50" stroke="#fbbf24" stroke-width="6" fill="none" class="flow-anim" stroke-linejoin="round" />
+                <!-- Flames -->
+                <path d="M360 25 Q 330 -20 360 -70 Q 390 -20 360 25" fill="#f59e0b" class="flame" />
+                <path d="M360 20 Q 345 -10 360 -40 Q 375 -10 360 20" fill="#fef3c7" class="flame" style="animation-delay: 0.05s" />
+                <text x="340" y="120" fill="#fbbf24" font-size="10" font-weight="bold" text-anchor="end" stroke="black" stroke-width="0.5">FLARE ACTIVE</text>
+            </g>
+
+            <!-- 3. BOTTOM PIPES -->
+            <g id="pipeNetworkBottom">
+                <!-- Inlet -->
+                <path d="M0 450 L120 450" stroke="url(#steelGradH)" stroke-width="14" />
+                <rect x="115" y="440" width="6" height="20" fill="#cbd5e1" stroke="#334155" /> <!-- Flange -->
+                <path id="inletFlow" d="M0 450 L120 450" stroke="#3b82f6" stroke-width="4" class="flow-anim" opacity="0.8" />
+
+                <!-- Liquid Outlet -->
+                <path d="M200 590 L200 650" stroke="url(#steelGradV)" stroke-width="14" />
+                <rect x="190" y="585" width="20" height="6" fill="#cbd5e1" stroke="#334155" /> <!-- Bottom Flange -->
+            </g>
+
+            <!-- 4. COMPONENTS & VALVES -->
+            <g id="componentsGroup">
+                
+                <!-- GAS OUTLET VALVE (PCV) -->
+                <g transform="translate(100, 120)" onclick="toggleOutlet()" style="cursor: pointer;">
+                    <rect x="-20" y="-30" width="40" height="60" fill="transparent" />
+                    <!-- Flanges -->
+                    <rect x="-14" y="-8" width="4" height="16" fill="#cbd5e1" />
+                    <rect x="10" y="-8" width="4" height="16" fill="#cbd5e1" />
+                    <!-- Body -->
+                    <path d="M-10 -10 L10 10 V-10 L-10 10 Z" fill="#475569" stroke="#cbd5e1" stroke-width="1" />
+                    <!-- Actuator -->
+                    <rect x="-2" y="-25" width="4" height="20" fill="#cbd5e1" />
+                    <path d="M-15 -25 Q0 -40 15 -25 L15 -35 Q0 -50 -15 -35 Z" id="outletHandle" fill="#22c55e" stroke="white" stroke-width="1" />
+                    <text x="0" y="35" fill="white" font-size="10" text-anchor="middle">PCV</text>
+                </g>
+
+                <!-- PSV & ISOLATION -->
+                <g transform="translate(228, 260)">
+                    <!-- PSV Body -->
+                    <path d="M-18 20 L18 20 L0 -5 Z" fill="#cbd5e1" stroke="#475569" />
+                    <rect x="-8" y="-5" width="16" height="25" fill="#cbd5e1" stroke="#475569" />
+                    <text x="-25" y="10" fill="white" font-size="11" font-weight="bold" text-anchor="end">PSV</text>
+
+                    <!-- Isolation Valve (Gate) -->
+                    <g transform="translate(0, 40)" onclick="toggleIsolation()">
+                        <rect x="-25" y="-25" width="50" height="50" fill="transparent" style="cursor: pointer;" />
+                        <!-- Flanges -->
+                        <rect x="-14" y="-12" width="28" height="4" fill="#94a3b8" transform="rotate(90)" />
+                        <!-- Body -->
+                        <path d="M-10 -10 L10 10 V-10 L-10 10 Z" fill="#64748b" stroke="white" stroke-width="1" transform="rotate(90)" />
+                        <!-- Stem -->
+                        <rect x="-2" y="-20" width="4" height="20" fill="#cbd5e1" />
+                        <!-- Wheel -->
+                        <g id="isoWheel" transform="translate(0, -20)">
+                            <ellipse cx="0" cy="0" rx="20" ry="6" fill="#ef4444" stroke="#7f1d1d" stroke-width="2" />
+                        </g>
+                        <text id="isoText" x="30" y="5" fill="#4ade80" font-size="11" font-weight="bold">مفتوح</text>
+                        <g id="operatorHand" class="hand-turn" opacity="0" pointer-events="none">
+                            <path d="M10 20 Q 20 10 30 20 L 35 40 L 5 40 Z" fill="#fca5a5" stroke="#991b1b" />
+                        </g>
+                    </g>
+                </g>
+
+                <!-- GAUGE -->
+                <g transform="translate(60, 250)">
+                    <circle cx="0" cy="0" r="40" fill="#0f172a" stroke="#cbd5e1" stroke-width="3" />
+                    <path d="M-25 20 A 35 35 0 1 1 25 20" fill="none" stroke="#334155" stroke-width="3" />
+                    <path d="M-25 20 A 35 35 0 0 1 10 -30" fill="none" stroke="#22c55e" stroke-width="3" />
+                    <path d="M10 -30 A 35 35 0 0 1 25 20" fill="none" stroke="#ef4444" stroke-width="3" />
+                    <text id="pressureText" x="0" y="-5" fill="white" font-size="14" font-weight="bold" text-anchor="middle">50</text>
+                    <text x="0" y="20" fill="#94a3b8" font-size="9" text-anchor="middle">PSI</text>
+                    <g id="gaugeNeedle" transform="rotate(-45)">
+                        <path d="M-2 0 L2 0 L0 -30 Z" fill="#ef4444" stroke="black" stroke-width="0.5" />
+                        <circle r="3" fill="#cbd5e1" />
+                    </g>
+                </g>
+            </g>
+        </svg>
+    </div>
+
+    <!-- CONTROLS -->
+    <div class="glass-panel p-4 pb-8 shrink-0 z-20 border-t border-slate-700/50">
+        <div class="grid grid-cols-2 gap-4">
+            <button onclick="toggleOutlet()" id="btnOutlet" class="p-3 rounded-xl border border-slate-600 bg-slate-700 active:scale-95 transition-all flex flex-col items-center gap-1 btn-toggle">
+                <div id="dotOutlet" class="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_#22c55e]"></div>
+                <span class="text-sm font-bold text-white">بلف الغاز (PCV)</span>
+                <span id="txtOutlet" class="text-[10px] text-slate-400">مفتوح</span>
+            </button>
+
+            <button onclick="toggleIsolation()" id="btnIso" class="p-3 rounded-xl border border-slate-600 bg-slate-700 active:scale-95 transition-all flex flex-col items-center gap-1 btn-toggle">
+                <div id="dotIso" class="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_#22c55e]"></div>
+                <span class="text-sm font-bold text-white">عزل الـ PSV</span>
+                <span id="txtIso" class="text-[10px] text-slate-400">مفتوح</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- AUDIO ENGINE ---
+        let audioCtx;
+        let oscAlarm, ventNode;
+
+        function initSim() {
+            document.getElementById('startScreen').style.display = 'none';
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            startLoop();
+        }
+
+        function playAlarmSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(1200, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function toggleVentSound(active) {
+            if (!audioCtx) return;
+            if (active) {
+                if (ventNode) return; 
+                const bufferSize = audioCtx.sampleRate * 2;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                ventNode = audioCtx.createBufferSource();
+                ventNode.buffer = buffer;
+                ventNode.loop = true;
+                const gain = audioCtx.createGain();
+                gain.gain.value = 0.15;
+                ventNode.connect(gain);
+                gain.connect(audioCtx.destination);
+                ventNode.start();
+            } else {
+                if (ventNode) { try { ventNode.stop(); } catch(e){} ventNode = null; }
+            }
+        }
+
+        function playExplosionSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+            gain.gain.setValueAtTime(1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 1.0);
+        }
+
+        // --- LOGIC ---
+        const NORMAL_P = 50;
+        const SET_P = 90;
+        const BLOWDOWN_P = 60; 
+        const FAIL_P = 140;
+
+        let pressure = 50;
+        let isOutletOpen = true;
+        let isIsoOpen = true;
+        let isExploded = false;
+        let isHandBusy = false;
+        let psvPopped = false;
+        let loopId;
+
+        const INLET_RATE = 0.5;
+        const RELIEF_RATE = 0.8; 
+
+        function startLoop() {
+            if(loopId) clearInterval(loopId);
+            loopId = setInterval(() => {
+                if (isExploded) return;
+
+                let targetP = pressure;
+                targetP += INLET_RATE; 
+
+                // Outlet (Gas Flow)
+                if (isOutletOpen) {
+                    if (targetP > NORMAL_P) targetP -= 1.2;
+                    else targetP += 0.1;
+                }
+
+                // PSV Logic
+                if (targetP >= SET_P && isIsoOpen) psvPopped = true;
+                else if (targetP <= BLOWDOWN_P || !isIsoOpen) psvPopped = false;
+
+                if (psvPopped) {
+                    targetP -= RELIEF_RATE; 
+                    toggleVentSound(true);
+                } else {
+                    toggleVentSound(false);
+                }
+
+                if (targetP >= FAIL_P) {
+                    explode();
+                    return;
+                }
+
+                if (targetP > 100 && !isIsoOpen && Math.random() > 0.8) {
+                    playAlarmSound();
+                }
+
+                pressure = Math.max(0, targetP);
+                updateUI();
+
+            }, 50);
+        }
+
+        // --- UI UPDATE ---
+        const elPressure = document.getElementById('pressureText');
+        const elNeedle = document.getElementById('gaugeNeedle');
+        
+        const elVent = document.getElementById('ventEffect');
+        const elGasFlow = document.getElementById('gasFlow');
+        const elOutletHandle = document.getElementById('outletHandle');
+        const elIsoText = document.getElementById('isoText');
+        const elHand = document.getElementById('operatorHand');
+        const elIsoWheel = document.getElementById('isoWheel');
+        const elStatusBox = document.getElementById('statusBox');
+        const elStatusText = document.getElementById('statusText');
+        const elResetBtn = document.getElementById('resetBtn');
+        const elCrack = document.getElementById('crackOverlay');
+        const elFire = document.getElementById('fireOverlay');
+        const elBtnOutlet = document.getElementById('btnOutlet');
+        const elBtnIso = document.getElementById('btnIso');
+
+        function updateUI() {
+            elPressure.textContent = Math.round(pressure);
+            const deg = (pressure / 150) * 270 - 135;
+            elNeedle.setAttribute('transform', `rotate(${deg})`);
+
+            if (pressure > 120) document.body.style.transform = `translate(${Math.random()*2-1}px, ${Math.random()*2-1}px)`;
+            else document.body.style.transform = 'none';
+
+            if (psvPopped) elVent.setAttribute('opacity', '1');
+            else elVent.setAttribute('opacity', '0');
+
+            if (pressure > SET_P && !isIsoOpen) {
+                setStatus("خطر حرج! الضغط مرتفع والـ PSV معزول!", "bg-red-900 border-red-500 animate-pulse");
+            } else if (psvPopped) {
+                setStatus("تحذير: الـ PSV يعمل لتصريف الضغط.", "bg-orange-900 border-orange-500");
+            } else if (!isOutletOpen) {
+                setStatus("تنبيه: خط الغاز مغلق (Blocked Gas Outlet).", "bg-yellow-900 border-yellow-500");
+            } else {
+                setStatus("الحالة مستقرة: التشغيل طبيعي.", "bg-slate-800 border-green-500");
+            }
+        }
+
+        function setStatus(text, classes) {
+            elStatusText.textContent = text;
+            elStatusBox.className = `mx-3 mt-3 p-3 rounded-lg border-r-4 text-slate-200 transition-colors duration-300 shrink-0 shadow-md ${classes}`;
+        }
+
+        function toggleOutlet() {
+            if (isExploded) return;
+            isOutletOpen = !isOutletOpen;
+            
+            // Flow STOP Logic (Visual Freeze)
+            if (isOutletOpen) {
+                elGasFlow.classList.remove('flow-paused');
+                elOutletHandle.setAttribute('fill', '#22c55e');
+                elOutletHandle.setAttribute('transform', 'rotate(0)');
+            } else {
+                elGasFlow.classList.add('flow-paused');
+                elOutletHandle.setAttribute('fill', '#ef4444');
+                elOutletHandle.setAttribute('transform', 'rotate(90)');
+            }
+            
+            updateButton(elBtnOutlet, isOutletOpen, "بلف الغاز");
+        }
+
+        function toggleIsolation() {
+            if (isExploded || isHandBusy) return;
+            
+            isHandBusy = true;
+            elHand.style.animation = 'none';
+            elHand.offsetHeight; 
+            elHand.style.animation = 'turnWheel 1.5s ease-in-out forwards';
+            elHand.setAttribute('opacity', '1');
+            elIsoWheel.classList.add('wheel-spin');
+
+            setTimeout(() => {
+                isIsoOpen = !isIsoOpen;
+                isHandBusy = false;
+                elIsoWheel.classList.remove('wheel-spin');
+                elIsoText.textContent = isIsoOpen ? "مفتوح" : "مغلق";
+                elIsoText.setAttribute('fill', isIsoOpen ? "#4ade80" : "#ef4444");
+                updateButton(elBtnIso, isIsoOpen, "عزل PSV");
+            }, 1500);
+        }
+
+        function updateButton(btn, isOpen, name) {
+            const dot = btn.querySelector('div');
+            const txt = btn.querySelectorAll('span')[1];
+            if(isOpen) {
+                dot.classList.replace('bg-red-500', 'bg-green-500');
+                dot.style.boxShadow = "0 0 10px #22c55e";
+                txt.textContent = "مفتوح";
+            } else {
+                dot.classList.replace('bg-green-500', 'bg-red-500');
+                dot.style.boxShadow = "none";
+                txt.textContent = "مغلق";
+            }
+        }
+
+        function explode() {
+            isExploded = true;
+            playExplosionSound();
+            toggleVentSound(false);
+
+            // Destroy everything
+            document.getElementById('gasLineGroup').classList.add('destroy-all');
+            document.getElementById('psvLineGroup').classList.add('destroy-all');
+            document.getElementById('vesselGroup').classList.add('destroy-all');
+            document.getElementById('pipeNetworkBottom').classList.add('destroy-all');
+            document.getElementById('componentsGroup').classList.add('destroy-all');
+
+            elFire.classList.add('fire-visible');
+
+            document.body.classList.add('screen-shake');
+            elCrack.classList.add('crack-visible');
+            elResetBtn.classList.remove('hidden');
+            setStatus("كارثة! انفجار الوحدة بالكامل (Total Asset Loss)", "bg-red-600 border-red-900");
+            
+            if (navigator.vibrate) navigator.vibrate([1000]);
+        }
+
+        function resetSim() {
+            pressure = 50;
+            isOutletOpen = true;
+            isIsoOpen = true;
+            isExploded = false;
+            psvPopped = false;
+            
+            const groups = ['gasLineGroup', 'psvLineGroup', 'vesselGroup', 'pipeNetworkBottom', 'componentsGroup'];
+            groups.forEach(id => document.getElementById(id).classList.remove('destroy-all'));
+            
+            elFire.classList.remove('fire-visible');
+            elGasFlow.classList.remove('flow-paused');
+            
+            document.body.classList.remove('screen-shake');
+            elCrack.classList.remove('crack-visible');
+            elResetBtn.classList.add('hidden');
+            
+            elOutletHandle.setAttribute('fill', '#22c55e');
+            elOutletHandle.setAttribute('transform', 'rotate(0)');
+            elIsoText.textContent = "مفتوح";
+            elIsoText.setAttribute('fill', "#4ade80");
+            
+            updateButton(elBtnOutlet, true, "بلف الغاز");
+            updateButton(elBtnIso, true, "عزل PSV");
+            
+            setStatus("تم إعادة الضبط. جاري بدء التشغيل...", "bg-slate-800 border-green-500");
+        }
+    </script>
+</body>
+</html>
